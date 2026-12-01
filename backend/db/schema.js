@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS cotizaciones (
   ruta_id               INTEGER NOT NULL REFERENCES rutas(id),
   embarcador_id         INTEGER NOT NULL REFERENCES embarcadores(id),
   tipo_contenedor       VARCHAR(2) NOT NULL CHECK (tipo_contenedor IN ('20', '40')),
-  cantidad_contenedores INTEGER NOT NULL CHECK (cantidad_contenedores BETWEEN 1 AND 100),
+  cantidad_contenedores INTEGER NOT NULL CHECK (cantidad_contenedores BETWEEN 1 AND 24000),
   modo_contenedor       VARCHAR(10) NOT NULL DEFAULT 'peso' CHECK (modo_contenedor IN ('peso', 'manual')),
   peso_kg               NUMERIC(14,2) NOT NULL CHECK (peso_kg > 0),
   valor_fob             NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (valor_fob >= 0),
@@ -104,6 +104,43 @@ CREATE TABLE IF NOT EXISTS cotizaciones (
 );
 CREATE INDEX IF NOT EXISTS idx_cotizaciones_usuario_fecha ON cotizaciones (creado_por, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_cotizaciones_ruta ON cotizaciones (ruta_id);
+
+-- Evaluación final (migraciones idempotentes sobre una base en uso) ---------------
+-- Flete local y gastos en puerto, opcionales, en la moneda elegida para la cotización.
+ALTER TABLE cotizaciones ADD COLUMN IF NOT EXISTS flete_local NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (flete_local >= 0);
+ALTER TABLE cotizaciones ADD COLUMN IF NOT EXISTS gastos_puerto NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (gastos_puerto >= 0);
+
+-- Número de referencia correlativo para buscar cotizaciones. Las existentes se numeran
+-- por fecha de creación.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_name = 'cotizaciones' AND column_name = 'numero') THEN
+    CREATE SEQUENCE IF NOT EXISTS cotizaciones_numero_seq;
+    ALTER TABLE cotizaciones ADD COLUMN numero BIGINT;
+    UPDATE cotizaciones c SET numero = n.fila
+      FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS fila FROM cotizaciones) n
+     WHERE n.id = c.id;
+    PERFORM setval('cotizaciones_numero_seq', COALESCE((SELECT max(numero) FROM cotizaciones), 0) + 1, false);
+    ALTER TABLE cotizaciones ALTER COLUMN numero SET DEFAULT nextval('cotizaciones_numero_seq');
+    ALTER TABLE cotizaciones ALTER COLUMN numero SET NOT NULL;
+    ALTER SEQUENCE cotizaciones_numero_seq OWNED BY cotizaciones.numero;
+  END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_cotizaciones_numero ON cotizaciones (numero);
+CREATE INDEX IF NOT EXISTS idx_cotizaciones_fecha ON cotizaciones (created_at DESC);
+
+-- Capacidad de un barco: hasta 24.000 contenedores (antes el tope era 100).
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_constraint
+             WHERE conname = 'cotizaciones_cantidad_contenedores_check'
+               AND pg_get_constraintdef(oid) LIKE '%100)%') THEN
+    ALTER TABLE cotizaciones DROP CONSTRAINT cotizaciones_cantidad_contenedores_check;
+    ALTER TABLE cotizaciones ADD CONSTRAINT cotizaciones_cantidad_contenedores_check
+      CHECK (cantidad_contenedores BETWEEN 1 AND 24000);
+  END IF;
+END $$;
 
 CREATE TABLE IF NOT EXISTS auditoria (
   id            BIGSERIAL PRIMARY KEY,

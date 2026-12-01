@@ -3,6 +3,13 @@ import { Link } from "react-router-dom";
 import { api } from "../api/api.js";
 import { useAuth } from "../api/AuthContext.jsx";
 import { LOCALES, useLanguage } from "../api/LanguageContext.jsx";
+import { numeroCotizacion } from "../utils/exportPdf.js";
+
+const PESTANAS = [
+  ["", "Todas"],
+  ["importacion", "Importaciones"],
+  ["exportacion", "Exportaciones"],
+];
 
 export default function Historial() {
   const { usuario } = useAuth();
@@ -12,6 +19,9 @@ export default function Historial() {
   const [puertoOrigen, setPuertoOrigen] = useState("");
   const [puertoDestino, setPuertoDestino] = useState("");
   const [operacion, setOperacion] = useState("");
+  const [numero, setNumero] = useState("");
+  const [desde, setDesde] = useState("");
+  const [hasta, setHasta] = useState("");
   const [cotizaciones, setCotizaciones] = useState([]);
   const [error, setError] = useState("");
   const [seleccionadas, setSeleccionadas] = useState([]);
@@ -20,7 +30,13 @@ export default function Historial() {
     e?.preventDefault();
     setError("");
     try {
-      const resultado = await api.listarCotizaciones({ proveedor, puertoOrigen, puertoDestino, ...(operacion && { operacion }) });
+      const resultado = await api.listarCotizaciones({
+        proveedor, puertoOrigen, puertoDestino,
+        ...(operacion && { operacion }),
+        ...(/\d/.test(numero) && { numero: numero.trim() }),
+        ...(desde && { desde }),
+        ...(hasta && { hasta }),
+      });
       setCotizaciones(resultado);
     } catch (err) {
       setError(err.message);
@@ -34,7 +50,16 @@ export default function Historial() {
     }, 30000);
 
     return () => window.clearInterval(id);
-  }, [proveedor, puertoOrigen, puertoDestino, operacion]);
+  }, [proveedor, puertoOrigen, puertoDestino, operacion, numero, desde, hasta]);
+
+  function limpiarFiltros() {
+    setNumero("");
+    setDesde("");
+    setHasta("");
+    setProveedor("");
+    setPuertoOrigen("");
+    setPuertoDestino("");
+  }
 
   function alternarSeleccion(id) {
     setSeleccionadas((prev) =>
@@ -58,17 +83,32 @@ export default function Historial() {
     <div className="mx-auto max-w-5xl px-6 py-10">
       <h2 className="text-2xl font-semibold">{t("Historial de cotizaciones")}</h2>
       <p className="mt-1 text-lg text-acero-claro">
-        {t("Busca por proveedor o ruta para revisar cotizaciones anteriores.")}
+        {t("Busca por N° de referencia, por fecha, por proveedor o por ruta.")}
       </p>
 
-      <form onSubmit={buscar} className="tarjeta mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Importaciones y exportaciones por separado */}
+      <div role="tablist" aria-label={t("Operación")} className="mt-6 flex flex-wrap gap-2">
+        {PESTANAS.map(([valor, texto]) => (
+          <button key={valor || "todas"} type="button" role="tab" aria-selected={operacion === valor}
+            onClick={() => setOperacion(valor)}
+            className={`${operacion === valor ? "btn-primario" : "btn-secundario"} !w-auto px-5 py-2`}>
+            {t(texto)}
+          </button>
+        ))}
+      </div>
+
+      <form onSubmit={buscar} className="tarjeta mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <div>
-          <label htmlFor="fOperacion">{t("Operación")}</label>
-          <select id="fOperacion" value={operacion} onChange={(e) => setOperacion(e.target.value)}>
-            <option value="">{t("Todas")}</option>
-            <option value="importacion">{t("Importación")}</option>
-            <option value="exportacion">{t("Exportación")}</option>
-          </select>
+          <label htmlFor="fNumero">{t("N° de referencia")}</label>
+          <input id="fNumero" value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="COT-2026-000012" />
+        </div>
+        <div>
+          <label htmlFor="fDesde">{t("Desde")}</label>
+          <input id="fDesde" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
+        </div>
+        <div>
+          <label htmlFor="fHasta">{t("Hasta")}</label>
+          <input id="fHasta" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} />
         </div>
         <div>
           <label htmlFor="fProveedor">{t("Proveedor")}</label>
@@ -82,10 +122,16 @@ export default function Historial() {
           <label htmlFor="fPuertoDestino">{t("Puerto de destino")}</label>
           <input id="fPuertoDestino" value={puertoDestino} onChange={(e) => setPuertoDestino(e.target.value)} />
         </div>
-        <div className="flex items-end">
-          <button type="submit" className="btn-primario w-full">
+        <div className="flex items-end gap-3 sm:col-span-2 lg:col-span-3">
+          <button type="submit" className="btn-primario !w-auto px-6 py-2">
             {t("Buscar")}
           </button>
+          <button type="button" className="btn-secundario !w-auto whitespace-nowrap px-6 py-2" onClick={limpiarFiltros}>
+            {t("Limpiar filtros")}
+          </button>
+          <span className="ml-auto whitespace-nowrap text-sm text-acero-claro">
+            {t("{n} cotización(es)", { n: cotizaciones.length })}
+          </span>
         </div>
       </form>
 
@@ -123,6 +169,7 @@ export default function Historial() {
                   onChange={() => alternarSeleccion(c._id)}
                 />
                 <span>
+                  <span className="mr-2 font-mono text-sm font-semibold text-naranja">{numeroCotizacion(c)}</span>
                   <span className={`mr-2 inline-block rounded px-2 py-0.5 text-xs font-semibold ${c.operacion === "exportacion" ? "bg-blue-100 text-blue-800" : "bg-naranja/15 text-acero"}`}>
                     {c.operacion === "exportacion" ? t("Exportación") : t("Importación")}
                   </span>

@@ -88,4 +88,8 @@ export const PARAMETROS = [
   { nombre: "toneladas_por_contenedor", valor: 25, descripcion: "Tope de carga por contenedor de 40' indicado por Comex" },
   { nombre: "toneladas_por_contenedor_20", valor: 23, descripcion: "Tope de carga por contenedor de 20' indicado por Comex" },
   { nombre: "margen_contingencia_dias", valor: 0, descripcion: "Días de contingencia por defecto (confirmar valor con Comex)" },
+  // Capacidad de un barco indicada por el docente/cliente (Evaluación final): en general
+  // hasta 24.000 contenedores de 20' y 12.000 de 40'.
+  { nombre: "max_contenedores_20", valor: 24000, descripcion: "Máximo de contenedores de 20' que carga un barco" },
+  { nombre: "max_contenedores_40", valor: 12000, descripcion: "Máximo de contenedores de 40' que carga un barco" },
 ];
