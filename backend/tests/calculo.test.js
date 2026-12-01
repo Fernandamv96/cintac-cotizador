@@ -121,8 +121,8 @@ test("CP-11 opciones de contenedor: el 20' admite 23 t y el 40' 25 t", () => {
   assert.deepEqual(cantidades(46000), { 20: 2, 40: 2 });
   assert.deepEqual(cantidades(23000), { 20: 1, 40: 1 });
   assert.deepEqual(cantidades(23001), { 20: 2, 40: 1 });
-  // Si un tipo supera los 100 contenedores, queda solo el otro.
-  assert.deepEqual(cantidades(2400000), { 40: 96 });
+  // Con muchas toneladas siguen saliendo las dos opciones (antes el límite era 100).
+  assert.deepEqual(cantidades(2400000), { 20: 105, 40: 96 });
   assert.throws(() => contenedoresPorTipo({ pesoKg: 0, topes }), /peso en kg mayor que cero/);
 });
 
@@ -170,4 +170,43 @@ test("CP-14 importación con calcularCostoOperacion da lo mismo que el cálculo 
   }
   // Un valor desconocido se trata como importación (la regla más conservadora: con IVA).
   assert.equal(calcularCostoOperacion({ ...entrada, operacion: "otra" }, PARAMS, 950).operacion, "importacion");
+});
+
+test("CP-15 capacidad del barco: hasta 24.000 contenedores de 20' y 12.000 de 40'", () => {
+  const topes = { 20: 23, 40: 25 };
+  const maximos = { 20: 24000, 40: 12000 };
+  const cantidades = (pesoKg) =>
+    Object.fromEntries(
+      Object.entries(contenedoresPorTipo({ pesoKg, topes, maximos })).map(([tipo, c]) => [tipo, c.cantidad])
+    );
+  // 300.000 t caben justo en 12.000 de 40'; 300.001 t ya no, y queda solo el de 20'.
+  assert.deepEqual(cantidades(300000000), { 20: 13044, 40: 12000 });
+  assert.deepEqual(cantidades(300001000), { 20: 13044 });
+  // Más de 552.000 t no caben en ningún barco: se pide dividir la cotización.
+  assert.throws(() => contenedoresPorTipo({ pesoKg: 552001000, topes, maximos }), /divide la cotización/);
+  // Cantidad manual: el de 40' admite hasta 12.000.
+  assert.equal(
+    calcularContenedores({ pesoKg: 1000, toneladasPorContenedor: 25, modo: "manual", cantidadManual: 12000, maxContenedores: 12000 }).cantidad,
+    12000
+  );
+  assert.throws(
+    () => calcularContenedores({ pesoKg: 1000, toneladasPorContenedor: 25, modo: "manual", cantidadManual: 12001, maxContenedores: 12000, tipo: "40" }),
+    /12\.000/
+  );
+});
+
+test("CP-16 flete local y gastos en el puerto: opcionales, en la moneda elegida y sin IVA", () => {
+  const base = { valorFOB: 10000, pesoKg: 1000, fleteMinUSD: 1000, fleteMaxUSD: 1000, transitoMinDias: 30, transitoMaxDias: 30 };
+  const sinCostos = calcularCostoImportacion({ ...base, moneda: "USD" }, PARAMS, 1000);
+  assert.equal(sinCostos.fleteLocalUSD, 0);
+  assert.equal(sinCostos.gastosPuertoUSD, 0);
+  const usd = calcularCostoImportacion({ ...base, moneda: "USD", fleteLocal: 300, gastosPuerto: 200, costosLocales: 50 }, PARAMS, 1000);
+  assert.equal(usd.fleteLocalUSD, 300);
+  assert.equal(usd.gastosPuertoUSD, 200);
+  assert.equal(usd.costosLocalesUSD, 550);
+  assert.equal(usd.totalMinUSD, sinCostos.totalMinUSD + 550);
+  // En pesos: 300.000 CLP con dólar a 1.000 son US$ 300.
+  const clp = calcularCostoImportacion({ ...base, valorFOB: 10000000, moneda: "CLP", fleteLocal: 300000, gastosPuerto: 200000 }, PARAMS, 1000);
+  assert.equal(clp.fleteLocalUSD, 300);
+  assert.equal(clp.gastosPuertoUSD, 200);
 });

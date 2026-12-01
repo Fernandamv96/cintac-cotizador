@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../api/api.js";
-import { exportarCotizacion } from "../utils/exportPdf.js";
+import { exportarCotizacion, filasCostosLocales, numeroCotizacion } from "../utils/exportPdf.js";
 import { LOCALES, useLanguage } from "../api/LanguageContext.jsx";
 import OpcionesPuertos from "../components/OpcionesPuertos.jsx";
 
@@ -17,7 +17,9 @@ const CAMPOS_INICIALES = {
   margenDias: "",
   precioFOB: "",
   moneda: "USD",
-  otrosGastos: "0",
+  fleteLocal: "",
+  gastosPuerto: "",
+  otrosGastos: "",
 };
 
 // [[embarcador, [opción de 20', opción de 40']], ...] en el orden que entrega el servidor.
@@ -34,7 +36,9 @@ function pesoEnKg({ cantidad, unidadPeso }) {
   return unidadPeso === "t" ? Math.round(valor * 1000) : valor;
 }
 
-export default function NuevaCotizacion() {
+// operacionFija: "importacion" o "exportacion" cuando se entra desde su propio menú;
+// sin ella (ruta /nueva) el usuario elige la operación en el formulario.
+export default function NuevaCotizacion({ operacionFija } = {}) {
   const { language, t } = useLanguage();
   const locale = LOCALES[language];
   const num = (n, dec = 0) => (n === undefined || n === null ? "-" : Number(n).toLocaleString(locale, { maximumFractionDigits: dec }));
@@ -42,7 +46,7 @@ export default function NuevaCotizacion() {
   const clp = (n) => `$${num(n)} CLP`;
 
   const [catalogo, setCatalogo] = useState(null);
-  const [form, setForm] = useState(CAMPOS_INICIALES);
+  const [form, setForm] = useState(() => ({ ...CAMPOS_INICIALES, operacion: operacionFija || CAMPOS_INICIALES.operacion }));
   const [comparacion, setComparacion] = useState(null);
   const [errorTarifa, setErrorTarifa] = useState("");
   const [cotizacion, setCotizacion] = useState(null);
@@ -127,6 +131,8 @@ export default function NuevaCotizacion() {
         ...campos,
         cantidad: pesoEnKg(form),
         precioFOB: Number(form.precioFOB || 0),
+        fleteLocal: Number(form.fleteLocal || 0),
+        gastosPuerto: Number(form.gastosPuerto || 0),
         otrosGastos: Number(form.otrosGastos || 0),
         margenDias: form.margenDias === "" ? undefined : Number(form.margenDias),
       });
@@ -197,9 +203,15 @@ export default function NuevaCotizacion() {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-8">
-      <h2 className="text-2xl font-semibold">{t("Nueva cotización")}</h2>
+      <h2 className="text-2xl font-semibold">
+        {operacionFija === "importacion" ? t("Nueva importación") : operacionFija === "exportacion" ? t("Nueva exportación") : t("Nueva cotización")}
+      </h2>
       <p className="mt-1 text-lg text-acero-claro">
-        {t("Elige si importas o exportas, ingresa la carga, compara los embarcadores y calcula el costo.")}
+        {operacionFija === "importacion"
+          ? t("La carga llega a Chile desde el extranjero. Ingresa la carga, compara los embarcadores y calcula el costo de internación.")
+          : operacionFija === "exportacion"
+            ? t("La carga sale de Chile al extranjero. Ingresa la carga, compara los embarcadores y calcula el precio CFR.")
+            : t("Elige si importas o exportas, ingresa la carga, compara los embarcadores y calcula el costo.")}
       </p>
 
       {error && (
@@ -212,7 +224,9 @@ export default function NuevaCotizacion() {
       <section className="tarjeta mt-6">
         <h3 className="text-lg">{t("1. Carga, ruta y embarcador")}</h3>
         <form id="form-cotizacion" onSubmit={manejarRegistro} className="mt-4 space-y-4">
-          {/* Tipo de operación: define qué puertos se pueden elegir y cómo se calcula. */}
+          {/* Tipo de operación: define qué puertos se pueden elegir y cómo se calcula.
+              Desde el menú Importación o Exportación ya viene definida. */}
+          {!operacionFija && (
           <fieldset disabled={bloqueado}>
             <legend className="mb-2 font-medium">{t("Tipo de operación")}</legend>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -232,6 +246,7 @@ export default function NuevaCotizacion() {
               ))}
             </div>
           </fieldset>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="puertoOrigen">{t("Puerto de origen")}</label>
@@ -378,11 +393,31 @@ export default function NuevaCotizacion() {
                 <option value="CLP">{t("Pesos chilenos (CLP)")}</option>
               </select>
             </div>
-            <div>
-              <label htmlFor="otrosGastos">{t("Costos locales (opcional)")}</label>
-              <input id="otrosGastos" type="number" min="0" step="0.01" disabled={bloqueado}
-                value={form.otrosGastos} onChange={(e) => actualizarCampo("otrosGastos", e.target.value)} />
-            </div>
+            <fieldset className="sm:col-span-2" disabled={bloqueado}>
+              <legend className="mb-1 font-medium">{t("Costos locales (opcionales, en {m})", { m: form.moneda })}</legend>
+              <p className="mb-3 text-sm text-acero-claro">
+                {esExportacion
+                  ? t("Flete desde la planta hasta el puerto de embarque y gastos en el puerto chileno (almacenaje, manipulación, documentos). Se suman al total, sin IVA.")
+                  : t("Flete desde el puerto hasta la planta y gastos en el puerto chileno (desconsolidación, almacenaje, documentos). Se suman al total, sin IVA.")}
+              </p>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <label htmlFor="fleteLocal">{t("Flete local")}</label>
+                  <input id="fleteLocal" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0"
+                    value={form.fleteLocal} onChange={(e) => actualizarCampo("fleteLocal", e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="gastosPuerto">{t("Gastos en el puerto")}</label>
+                  <input id="gastosPuerto" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0"
+                    value={form.gastosPuerto} onChange={(e) => actualizarCampo("gastosPuerto", e.target.value)} />
+                </div>
+                <div>
+                  <label htmlFor="otrosGastos">{t("Otros gastos")}</label>
+                  <input id="otrosGastos" type="number" min="0" step="0.01" inputMode="decimal" placeholder="0"
+                    value={form.otrosGastos} onChange={(e) => actualizarCampo("otrosGastos", e.target.value)} />
+                </div>
+              </div>
+            </fieldset>
             <div className="aviso">
               {esExportacion
                 ? t("Exportación: CFR = FOB + flete (sin seguro). Exenta de IVA y sin arancel en Chile; los impuestos del país de destino los paga el comprador.")
@@ -405,6 +440,9 @@ export default function NuevaCotizacion() {
       {cotizacion && (
         <section className="tarjeta mt-6">
           <h3 className="text-lg">{esExportacion ? t("2. Costo de exportación") : t("2. Costo de internación")}</h3>
+          {cotizacion.numero && (
+            <p className="mt-1 font-semibold text-naranja">{t("N° de referencia")}: {numeroCotizacion(cotizacion)}</p>
+          )}
           <p className="mt-2 text-acero-claro">
             {esExportacion ? t("Exportación") : t("Importación")} · {cotizacion.proveedor} · {cotizacion.puertoOrigen} → {cotizacion.puertoDestino} · {cotizacion.cantidadContenedores} × {cotizacion.tipoContenedor}' · {num(cotizacion.cantidad)} kg ({num(cotizacion.cantidad / 1000, 3)} t)
           </p>
@@ -441,7 +479,7 @@ export default function NuevaCotizacion() {
                           [`${t("IVA")} ${(cotizacion.ivaPctUsado * 100).toFixed(0)} %`, usd(cotizacion.ivaMinUSD), usd(cotizacion.ivaMaxUSD)],
                         ]
                       : []),
-                    [t("Costos locales"), usd(cotizacion.costosLocalesUSD), usd(cotizacion.costosLocalesUSD)],
+                    ...filasCostosLocales(cotizacion).map(([concepto, valor]) => [t(concepto), usd(valor), usd(valor)]),
                     [t("Total US$"), usd(cotizacion.totalMinUSD), usd(cotizacion.totalMaxUSD)],
                     [t("Total CLP"), clp(cotizacion.costoTotalMinCLP), clp(cotizacion.costoTotalMaxCLP)],
                   ].map(([concepto, a, b], i, filas) => (

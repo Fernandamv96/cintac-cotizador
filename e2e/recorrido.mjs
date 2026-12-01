@@ -43,9 +43,10 @@ await page.locator('button[type="submit"]').first().click(); await page.waitForT
 ok("PM-03", "Inicio de sesión del administrador", page.url().includes("/admin") || page.url().endsWith("/"), page.url());
 await page.locator('a[href="/"]').first().click().catch(() => {}); await page.waitForTimeout(1200);
 await page.screenshot({ path: `${out}/03-inicio.png` });
-await page.locator('a[href="/nueva"]').first().click(); await page.waitForTimeout(1000);
+await page.locator('a[href="/importacion"]').first().click(); await page.waitForTimeout(1000);
 await page.selectOption("#puertoOrigen", "Shanghai"); await page.selectOption("#puertoDestino", "Valparaiso");
 await page.fill("#cantidad", "50000"); await page.fill("#precioFOB", "35000"); await page.fill("#margenDias", "3");
+await page.fill("#fleteLocal", "450"); await page.fill("#gastosPuerto", "320");
 await page.waitForTimeout(1500);
 const filas = await page.locator('input[name="opcion"]').count();
 ok("PM-04", "Comparación muestra cada embarcador activo con su opción de 20' y de 40'", filas >= 4, `${filas} opciones`);
@@ -54,6 +55,9 @@ await page.getByRole("button", { name: /Guardar cotización con/ }).click(); awa
 await page.getByRole("button", { name: /Calcular costo/ }).click(); await page.waitForTimeout(1500);
 const txt = await page.locator("section").nth(1).innerText();
 ok("PM-05", "Cálculo muestra CIF, IVA y total en CLP", /CIF/.test(txt) && /IVA/.test(txt) && /CLP/.test(txt));
+ok("PM-13", "Flete local y gastos en el puerto con línea propia y N° de referencia correlativo",
+   /Flete local/.test(txt) && /Gastos en el puerto/.test(txt) && /COT-\d{4}-\d{6}/.test(txt));
+const numeroRef = (txt.match(/COT-\d{4}-\d{6}/) || [""])[0];
 await page.locator("section").nth(1).screenshot({ path: `${out}/05-resultado.png` });
 const dl = page.waitForEvent("download", { timeout: 10000 }).catch(() => null);
 await page.getByRole("button", { name: /Finalizar y descargar/ }).click();
@@ -62,6 +66,10 @@ if (d) { await d.saveAs(`${out}/cotizacion.pdf`); pdfOk = true; }
 ok("PM-06", "Exporta la cotización a PDF (jsPDF 4)", pdfOk, d ? d.suggestedFilename() : "sin descarga");
 await page.locator('a[href="/historial"]').first().click(); await page.waitForTimeout(1200);
 await page.screenshot({ path: `${out}/06-historial.png` });
+await page.fill("#fNumero", numeroRef); await page.waitForTimeout(1200);
+const encontradas = await page.locator('input[type="checkbox"]').count();
+ok("PM-14", "Historial busca por N° de referencia", encontradas === 1, `${numeroRef}: ${encontradas}`);
+await page.getByRole("button", { name: "Limpiar filtros" }).click(); await page.waitForTimeout(1200);
 const checks = page.locator('input[type="checkbox"]');
 const nc = await checks.count();
 if (nc >= 2) { await checks.nth(0).check(); await checks.nth(1).check(); }
@@ -82,7 +90,7 @@ ok("PM-09", "Auditoría lista acciones registradas", (await page.locator("body")
 // modo oscuro
 await page.evaluate(() => localStorage.setItem("cintac-theme", "oscuro"));
 await page.goto(B + "/login"); await page.waitForTimeout(1500);
-await page.locator('a[href="/nueva"]').first().click(); await page.waitForTimeout(1000);
+await page.locator('a[href="/importacion"]').first().click(); await page.waitForTimeout(1000);
 await page.screenshot({ path: `${out}/11-oscuro.png` });
 await page.evaluate(() => localStorage.setItem("cintac-theme", "claro"));
 // móvil
@@ -90,7 +98,7 @@ const m = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceS
 await m.goto(B + "/login"); await m.waitForTimeout(800);
 await m.locator("input").first().fill(USUARIO); await m.locator('input[type="password"]').first().fill(CLAVE);
 await m.locator('button[type="submit"]').first().click(); await m.waitForTimeout(1500);
-await m.locator('a[href="/nueva"]').first().click(); await m.waitForTimeout(1000);
+await m.locator('a[href="/importacion"]').first().click(); await m.waitForTimeout(1000);
 await m.selectOption("#puertoOrigen", "Busan"); await m.selectOption("#puertoDestino", "San Antonio"); await m.fill("#cantidad", "30000"); await m.waitForTimeout(1500);
 const ancho = await m.evaluate(() => document.documentElement.scrollWidth);
 const tarjetas = await m.locator('input[name="opcion-movil"]').count();

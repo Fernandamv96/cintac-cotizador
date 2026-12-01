@@ -8,7 +8,8 @@ import { LogoCintac } from "./bits.jsx";
 
 const enlaces = [
   { to: "/", texto: "Inicio", fin: true },
-  { to: "/nueva", texto: "Nueva cotización" },
+  { to: "/importacion", texto: "Importación" },
+  { to: "/exportacion", texto: "Exportación" },
   { to: "/historial", texto: "Historial" },
   { to: "/comparar", texto: "Comparar" },
   { to: "/tarifas", texto: "Tarifas" },

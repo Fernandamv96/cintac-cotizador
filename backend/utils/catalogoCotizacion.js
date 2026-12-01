@@ -14,8 +14,10 @@ function validarTipo(tipoContenedor) {
 // Contenedores de la carga con cada tipo (o solo con el indicado).
 function contenedoresDeLaCarga({ cantidad, modoContenedor, cantidadContenedores, parametros, tipo }) {
   const topes = { 20: parametros.toneladas_por_contenedor_20, 40: parametros.toneladas_por_contenedor };
+  const maximos = { 20: parametros.max_contenedores_20 ?? 24000, 40: parametros.max_contenedores_40 ?? 12000 };
   return contenedoresPorTipo({
     pesoKg: cantidad,
+    maximos,
     topes: tipo ? { [tipo]: topes[tipo] } : topes,
     modo: modoContenedor,
     cantidadManual: cantidadContenedores,

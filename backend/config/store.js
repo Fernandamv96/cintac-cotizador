@@ -460,8 +460,11 @@ function aCotizacion(fila) {
     precioFOB: fila.valor_fob,
     valorFOB: fila.valor_fob,
     moneda: fila.moneda,
+    numero: fila.numero === undefined || fila.numero === null ? null : Number(fila.numero),
     otrosGastos: fila.costos_locales,
     costosLocales: fila.costos_locales,
+    fleteLocal: fila.flete_local,
+    gastosPuerto: fila.gastos_puerto,
     margenDias: fila.margen_dias,
     condicionPago: fila.condicion_pago,
     modoContenedor: fila.modo_contenedor,
@@ -480,8 +483,8 @@ export async function crearCotizacion(datos) {
   const { rows } = await query(
     `INSERT INTO cotizaciones (creado_por, ruta_id, embarcador_id, tipo_contenedor, cantidad_contenedores,
                                modo_contenedor, peso_kg, valor_fob, moneda, costos_locales, margen_dias,
-                               condicion_pago, tarifa_usada)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+                               condicion_pago, tarifa_usada, flete_local, gastos_puerto)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id`,
     [
       datos.creadoPor,
       datos.rutaId,
@@ -496,6 +499,8 @@ export async function crearCotizacion(datos) {
       datos.margenDias,
       datos.condicionPago,
       JSON.stringify(datos.tarifaUsada),
+      datos.fleteLocal || 0,
+      datos.gastosPuerto || 0,
     ]
   );
   return buscarCotizacionPorId(rows[0].id);
@@ -539,6 +544,10 @@ export async function listarCotizaciones(filtro = {}, { creadoPor = null, limite
   if (filtro.puertoDestino) agregar("d.nombre = ?", filtro.puertoDestino);
   if (filtro.operacion === "exportacion") agregar("o.pais = ?", PAIS_LOCAL);
   if (filtro.operacion === "importacion") agregar("o.pais <> ?", PAIS_LOCAL);
+  // Fechas en hora de Chile: "hasta" incluye todo ese día.
+  if (filtro.desde) agregar("c.created_at >= (?::date)::timestamp AT TIME ZONE 'America/Santiago'", filtro.desde);
+  if (filtro.hasta) agregar("c.created_at < ((?::date) + 1)::timestamp AT TIME ZONE 'America/Santiago'", filtro.hasta);
+  if (filtro.numero) agregar("c.numero = ?", filtro.numero);
   valores.push(limite);
   const where = condiciones.length ? `WHERE ${condiciones.join(" AND ")}` : "";
   const { rows } = await query(

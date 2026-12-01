@@ -10,6 +10,8 @@ const NOMBRES_PARAMETROS = {
   arancel: { etiqueta: "Arancel", ayuda: "0 con TLC; 0.06 = 6 %", paso: "0.001" },
   toneladas_por_contenedor_20: { etiqueta: "Tope por contenedor de 20' (t)", ayuda: "Comex indicó 23 t", paso: "1" },
   toneladas_por_contenedor: { etiqueta: "Tope por contenedor de 40' (t)", ayuda: "Comex indicó 25 t", paso: "1" },
+  max_contenedores_20: { etiqueta: "Máximo de contenedores de 20' por barco", ayuda: "Capacidad de un barco: 24.000", paso: "1" },
+  max_contenedores_40: { etiqueta: "Máximo de contenedores de 40' por barco", ayuda: "Capacidad de un barco: 12.000", paso: "1" },
   margen_contingencia_dias: { etiqueta: "Margen de contingencia por defecto (días)", ayuda: "Se puede cambiar en cada cotización", paso: "1" },
 };
 // Los parámetros se muestran en el orden de NOMBRES_PARAMETROS (el 20' antes que el 40').

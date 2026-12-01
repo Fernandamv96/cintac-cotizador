@@ -7,7 +7,10 @@
 //   * Arancel ad valorem parametrizable (0 % por defecto, por TLC) sobre el CIF.
 //   * IVA 19 % sobre CIF + arancel (base imponible del IVA de importación en Chile;
 //     con arancel 0 % equivale a "19 % del CIF", como lo planteó el cliente).
-//   * Costos locales opcionales, se suman al final.
+//   * Costos locales opcionales, se suman al final: flete local (transporte terrestre),
+//     gastos en el puerto y otros, en la misma moneda elegida para el valor de la carga.
+//   * Capacidad de un barco: hasta 24.000 contenedores de 20' y 12.000 de 40'
+//     (parámetros editables); una carga mayor debe dividirse.
 //   * Valor de la carga (FOB) opcional: sin él no se pueden calcular CIF, arancel ni
 //     IVA, y el total queda en flete + costos locales.
 //   * Margen de contingencia en días sobre el tránsito.
@@ -22,7 +25,9 @@
 
 const redondear2 = (n) => Math.round(n * 100) / 100;
 
-export function calcularContenedores({ pesoKg, toneladasPorContenedor, modo = "peso", cantidadManual }) {
+const fmt = (n) => Number(n).toLocaleString("es-CL");
+
+export function calcularContenedores({ pesoKg, toneladasPorContenedor, modo = "peso", cantidadManual, maxContenedores = 24000, tipo = "" }) {
   const peso = Number(pesoKg);
   const tope = Number(toneladasPorContenedor);
   if (!Number.isFinite(peso) || peso <= 0) {
@@ -36,8 +41,8 @@ export function calcularContenedores({ pesoKg, toneladasPorContenedor, modo = "p
 
   if (modo === "manual") {
     const cantidad = Number(cantidadManual);
-    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > 100) {
-      throw new Error("La cantidad de contenedores debe ser un número entero entre 1 y 100.");
+    if (!Number.isInteger(cantidad) || cantidad < 1 || cantidad > maxContenedores) {
+      throw new Error(`La cantidad de contenedores debe ser un número entero entre 1 y ${fmt(maxContenedores)} (capacidad de un barco${tipo ? ` con contenedores de ${tipo}'` : ""}).`);
     }
     if (toneladas > cantidad * tope + 1e-9) {
       throw new Error(`El peso (${redondear2(toneladas)} t) supera el tope de ${tope} t por contenedor para ${cantidad} contenedor(es).`);
@@ -45,7 +50,9 @@ export function calcularContenedores({ pesoKg, toneladasPorContenedor, modo = "p
     return { toneladas: redondear2(toneladas), cantidad, sugeridos, modificado: cantidad !== sugeridos };
   }
   if (modo !== "peso") throw new Error("Selecciona el modo de cálculo del contenedor.");
-  if (sugeridos > 100) throw new Error("La carga requiere más de 100 contenedores; divide la cotización.");
+  if (sugeridos > maxContenedores) {
+    throw new Error(`La carga requiere ${fmt(sugeridos)} contenedores${tipo ? ` de ${tipo}'` : ""} y un barco admite hasta ${fmt(maxContenedores)}; divide la cotización.`);
+  }
   return { toneladas: redondear2(toneladas), cantidad: sugeridos, sugeridos, modificado: false };
 }
 
@@ -60,15 +67,18 @@ export function estimarFlete(tarifa, cantidadContenedores) {
   };
 }
 
-// Contenedores que necesita la carga con cada tipo, según su tope: topes = { 20: 23, 40: 25 }.
-// Un tipo que no sirve (por ejemplo, más de 100 contenedores) queda fuera; si no sirve
-// ninguno, se informa el error.
-export function contenedoresPorTipo({ pesoKg, topes, modo = "peso", cantidadManual }) {
+// Contenedores que necesita la carga con cada tipo, según su tope: topes = { 20: 23, 40: 25 }
+// y la capacidad del barco: maximos = { 20: 24000, 40: 12000 }. Un tipo que no sirve (supera
+// la capacidad) queda fuera; si no sirve ninguno, se informa el error.
+export function contenedoresPorTipo({ pesoKg, topes, modo = "peso", cantidadManual, maximos = {} }) {
   const resultado = {};
   let primerError = null;
   for (const [tipo, tope] of Object.entries(topes)) {
     try {
-      const contenedores = calcularContenedores({ pesoKg, toneladasPorContenedor: tope, modo, cantidadManual });
+      const contenedores = calcularContenedores({
+        pesoKg, toneladasPorContenedor: tope, modo, cantidadManual,
+        maxContenedores: Number(maximos[tipo]) || 24000, tipo,
+      });
       resultado[tipo] = { ...contenedores, tope: Number(tope) };
     } catch (error) {
       primerError = primerError || error;
@@ -78,7 +88,7 @@ export function contenedoresPorTipo({ pesoKg, topes, modo = "peso", cantidadManu
   return resultado;
 }
 
-// entrada: { valorFOB, moneda, costosLocales, pesoKg, fleteMinUSD, fleteMaxUSD,
+// entrada: { valorFOB, moneda, fleteLocal, gastosPuerto, costosLocales (otros), pesoKg, fleteMinUSD, fleteMaxUSD,
 //            transitoMinDias, transitoMaxDias, margenDias }
 // parametros: { iva, arancel }
 // tipoCambio: CLP por 1 US$
@@ -93,7 +103,10 @@ export function calcularCostoImportacion(entrada, parametros, tipoCambio) {
 
   const aUSD = (monto) => (entrada.moneda === "CLP" ? Number(monto || 0) / tc : Number(monto || 0));
   const fobUSD = aUSD(entrada.valorFOB);
-  const costosLocalesUSD = aUSD(entrada.costosLocales);
+  const fleteLocalUSD = aUSD(entrada.fleteLocal);
+  const gastosPuertoUSD = aUSD(entrada.gastosPuerto);
+  const otrosGastosUSD = aUSD(entrada.costosLocales);
+  const costosLocalesUSD = fleteLocalUSD + gastosPuertoUSD + otrosGastosUSD;
   const conValorCarga = fobUSD > 0;
 
   const escenario = (fleteUSD) => {
@@ -119,6 +132,9 @@ export function calcularCostoImportacion(entrada, parametros, tipoCambio) {
     ivaPctUsado: iva,
     valorCargaInformado: conValorCarga,
     valorFOBUSD: redondear2(fobUSD),
+    fleteLocalUSD: redondear2(fleteLocalUSD),
+    gastosPuertoUSD: redondear2(gastosPuertoUSD),
+    otrosGastosUSD: redondear2(otrosGastosUSD),
     costosLocalesUSD: redondear2(costosLocalesUSD),
     cifMinUSD: redondearSiHay(minimo.cifUSD),
     cifMaxUSD: redondearSiHay(maximo.cifUSD),

@@ -22,6 +22,14 @@ async function llamar(ruta, { metodo = "GET", token, cuerpo } = {}) {
   return { status: respuesta.status, datos: await respuesta.json().catch(() => ({})) };
 }
 
+// Las pruebas nuevas comparten una sesión: el límite de 20 inicios de sesión en
+// 15 minutos (protección contra fuerza bruta) también corre durante las pruebas.
+let tokenAdminCompartido = null;
+async function sesionAdmin() {
+  tokenAdminCompartido = tokenAdminCompartido || (await iniciarSesion(ADMIN));
+  return tokenAdminCompartido;
+}
+
 async function iniciarSesion(credenciales) {
   const { status, datos } = await llamar("/usuarios/login", { metodo: "POST", cuerpo: credenciales });
   assert.equal(status, 200);
@@ -322,6 +330,76 @@ test("IT-20 exportación San Antonio → Callao: se calcula sin IVA ni arancel y
   assert.ok(soloExportaciones.datos.every((x) => x.operacion === "exportacion"));
   const soloImportaciones = await llamar("/cotizaciones?operacion=importacion", { token });
   assert.ok(soloImportaciones.datos.every((x) => x.operacion === "importacion"));
+});
+
+test("IT-22 capacidad del barco: parámetros de 24.000 (20') y 12.000 (40') y cantidad manual sobre 100", { skip: omitir }, async () => {
+  const token = await sesionAdmin();
+  const { datos } = await llamar("/cotizaciones/catalogo", { token });
+  assert.equal(Number(datos.parametros.max_contenedores_20), 24000);
+  assert.equal(Number(datos.parametros.max_contenedores_40), 12000);
+  const decimal = await llamar("/tarifas/parametros/max_contenedores_40", { metodo: "PUT", token, cuerpo: { valor: 12000.5 } });
+  assert.equal(decimal.status, 400);
+  // 3.000 contenedores: antes se rechazaba (máximo 100), ahora es válido.
+  const creada = await llamar("/cotizaciones", {
+    metodo: "POST", token,
+    cuerpo: { proveedor: "Delpa Group", tipoContenedor: "40", puertoOrigen: "Shanghai", puertoDestino: "Valparaiso",
+              cantidad: 60000000, modoContenedor: "manual", cantidadContenedores: 3000 },
+  });
+  assert.equal(creada.status, 201);
+  assert.equal(creada.datos.cantidadContenedores, 3000);
+  const excedida = await llamar("/cotizaciones", {
+    metodo: "POST", token,
+    cuerpo: { proveedor: "Delpa Group", tipoContenedor: "40", puertoOrigen: "Shanghai", puertoDestino: "Valparaiso",
+              cantidad: 1000, modoContenedor: "manual", cantidadContenedores: 12001 },
+  });
+  assert.equal(excedida.status, 400);
+  assert.match(excedida.datos.error, /12\.000/);
+});
+
+test("IT-23 flete local y gastos en el puerto se guardan, se suman al total y aparecen en el desglose", { skip: omitir }, async () => {
+  const token = await sesionAdmin();
+  const creada = await llamar("/cotizaciones", {
+    metodo: "POST", token,
+    cuerpo: { proveedor: "Delpa Group", tipoContenedor: "40", puertoOrigen: "Shanghai", puertoDestino: "Valparaiso",
+              cantidad: 50000, fleteLocal: 400, gastosPuerto: 250 },
+  });
+  assert.equal(creada.status, 201);
+  assert.equal(Number(creada.datos.fleteLocal), 400);
+  assert.equal(Number(creada.datos.gastosPuerto), 250);
+  const { datos } = await llamar(`/cotizaciones/${creada.datos._id}/calcular`, { metodo: "POST", token });
+  const c = datos.cotizacion;
+  assert.equal(c.fleteLocalUSD, 400);
+  assert.equal(c.gastosPuertoUSD, 250);
+  assert.equal(c.totalMinUSD, 4700 + 400 + 250);
+  const negativo = await llamar("/cotizaciones", {
+    metodo: "POST", token,
+    cuerpo: { proveedor: "Delpa Group", puertoOrigen: "Shanghai", puertoDestino: "Valparaiso", cantidad: 50000, gastosPuerto: -1 },
+  });
+  assert.equal(negativo.status, 400);
+});
+
+test("IT-24 N° de referencia correlativo y búsqueda por número y por rango de fechas", { skip: omitir }, async () => {
+  const token = await sesionAdmin();
+  const crear = () => llamar("/cotizaciones", {
+    metodo: "POST", token,
+    cuerpo: { proveedor: "Delpa Group", puertoOrigen: "Shanghai", puertoDestino: "Valparaiso", cantidad: 20000 },
+  });
+  const a = (await crear()).datos;
+  const b = (await crear()).datos;
+  assert.ok(Number.isInteger(a.numero));
+  assert.equal(b.numero, a.numero + 1);
+  const porNumero = await llamar(`/cotizaciones?numero=COT-2026-${String(b.numero).padStart(6, "0")}`, { token });
+  assert.equal(porNumero.status, 200);
+  assert.deepEqual(porNumero.datos.map((x) => x._id), [b._id]);
+  const soloDigitos = await llamar(`/cotizaciones?numero=${a.numero}`, { token });
+  assert.deepEqual(soloDigitos.datos.map((x) => x._id), [a._id]);
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago" }).format(new Date());
+  const deHoy = await llamar(`/cotizaciones?desde=${hoy}&hasta=${hoy}`, { token });
+  assert.ok(deHoy.datos.some((x) => x._id === b._id));
+  const futuro = await llamar("/cotizaciones?desde=2099-01-01", { token });
+  assert.equal(futuro.datos.length, 0);
+  const mala = await llamar("/cotizaciones?desde=01-12-2026", { token });
+  assert.equal(mala.status, 400);
 });
 
 test("IT-15 fuerza bruta: el inicio de sesión se bloquea tras 20 intentos en 15 minutos", { skip: omitir }, async () => {

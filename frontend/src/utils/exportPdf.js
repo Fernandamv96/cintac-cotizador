@@ -31,9 +31,26 @@ const pct = (n) => (n === undefined || n === null ? "-" : `${numero(Number(n) * 
 const fecha = (valor) => (valor ? new Date(valor).toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit", year: "numeric" }) : "-");
 const ESTADOS = { en_proceso: "En proceso", calculada: "Calculada", finalizada: "Finalizada" };
 
+// N° de referencia correlativo: COT-AAAA-000001 (año de emisión + número de la base).
+// Las cotizaciones guardadas antes del correlativo, si no lo traen, usan su identificador.
 export function numeroCotizacion(c) {
   const anio = c.createdAt ? new Date(c.createdAt).getFullYear() : new Date().getFullYear();
+  if (c.numero) return `COT-${anio}-${String(c.numero).padStart(6, "0")}`;
   return `COT-${anio}-${String(c._id || "000000").replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+}
+
+// Costos locales con línea propia: flete local y gastos en el puerto (opcionales).
+// Las cotizaciones calculadas antes de separarlos solo traen el total.
+export function filasCostosLocales(c) {
+  if (c.fleteLocalUSD === undefined && c.gastosPuertoUSD === undefined) {
+    return [["Costos locales", c.costosLocalesUSD]];
+  }
+  const filas = [
+    ["Flete local", c.fleteLocalUSD],
+    ["Gastos en el puerto", c.gastosPuertoUSD],
+  ];
+  if (Number(c.otrosGastosUSD) > 0) filas.push(["Otros gastos", c.otrosGastosUSD]);
+  return filas;
 }
 
 // Todo lo que muestra el documento, ya formateado.
@@ -57,12 +74,12 @@ export function modeloDocumento(c) {
     desglose.push([`Arancel ad valorem (${pct(c.arancelPctUsado)})`, usd(c.arancelMinUSD), usd(c.arancelMaxUSD)]);
     desglose.push([`IVA (${pct(c.ivaPctUsado)} sobre CIF + arancel)`, usd(c.ivaMinUSD), usd(c.ivaMaxUSD)]);
   }
-  desglose.push(["Costos locales", usd(c.costosLocalesUSD), usd(c.costosLocalesUSD)]);
+  for (const [concepto, valor] of filasCostosLocales(c)) desglose.push([concepto, usd(valor), usd(valor)]);
 
   const notas = [
     "Estimación referencial calculada con las tarifas vigentes en el Cotizador Cintac al momento de emitirla.",
     `Válida por ${DIAS_VALIDEZ} días o hasta que cambie la tarifa del embarcador o el tipo de cambio.`,
-    "No incluye seguro de carga, recargos BAF/GRI ni gastos portuarios, salvo los costos locales indicados.",
+    "No incluye seguro de carga ni recargos BAF/GRI. El flete local y los gastos en el puerto se incluyen solo si se informaron.",
     exportacion
       ? "Exportación: exenta de IVA (DL 825, art. 12 letra D) y sin arancel en Chile. Los impuestos del país de destino los paga el comprador."
       : "Importación: el IVA de 19 % se calcula sobre CIF + arancel. El arancel puede ser 0 % con certificado de origen (TLC).",

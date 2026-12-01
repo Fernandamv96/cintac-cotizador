@@ -166,11 +166,28 @@ function Layout() {
             </RutaProtegida>
           }
         />
+        {/* Importación y exportación se cotizan por separado; /nueva conserva la elección libre. */}
         <Route
           path="/nueva"
           element={
             <RutaProtegida>
               <NuevaCotizacion />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/importacion"
+          element={
+            <RutaProtegida>
+              <NuevaCotizacion key="importacion" operacionFija="importacion" />
+            </RutaProtegida>
+          }
+        />
+        <Route
+          path="/exportacion"
+          element={
+            <RutaProtegida>
+              <NuevaCotizacion key="exportacion" operacionFija="exportacion" />
             </RutaProtegida>
           }
         />

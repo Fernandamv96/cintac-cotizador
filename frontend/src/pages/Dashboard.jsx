@@ -36,8 +36,11 @@ export default function Dashboard() {
         </div>
 
         <div className="dashboard-actions fade-up" style={{ animationDelay: "200ms" }}>
-          <Link to="/nueva" className="btn-primario hero-btn">
-            {t("Nueva cotización")} <span aria-hidden="true">→</span>
+          <Link to="/importacion" className="btn-primario hero-btn">
+            {t("Nueva importación")} <span aria-hidden="true">→</span>
+          </Link>
+          <Link to="/exportacion" className="btn-primario hero-btn">
+            {t("Nueva exportación")} <span aria-hidden="true">→</span>
           </Link>
           <Link to="/historial" className="btn-secundario hero-btn">
             {t("Ver historial")}

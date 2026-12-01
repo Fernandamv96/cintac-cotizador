@@ -72,6 +72,8 @@ export async function crearCotizacion(req, res) {
       precioFOB,
       moneda,
       otrosGastos,
+      fleteLocal,
+      gastosPuerto,
       margenDias,
       condicionPago,
       modoContenedor,
@@ -114,7 +116,9 @@ export async function crearCotizacion(req, res) {
         pesoKg: Number(cantidad),
         valorFOB: numeroNoNegativo(precioFOB, "El valor de la carga"),
         moneda: moneda === "CLP" ? "CLP" : "USD",
-        costosLocales: numeroNoNegativo(otrosGastos, "Los costos locales"),
+        costosLocales: numeroNoNegativo(otrosGastos, "Los otros gastos"),
+        fleteLocal: numeroNoNegativo(fleteLocal, "El flete local"),
+        gastosPuerto: numeroNoNegativo(gastosPuerto, "Los gastos en el puerto"),
         margenDias: margen,
         condicionPago: String(condicionPago || "").trim(),
         tarifaUsada: { ...estimacion, tarifaId: tarifa.id },
@@ -147,6 +151,8 @@ export async function calcularCotizacion(req, res) {
         valorFOB: cotizacion.valorFOB,
         moneda: cotizacion.moneda,
         costosLocales: cotizacion.costosLocales,
+        fleteLocal: cotizacion.fleteLocal,
+        gastosPuerto: cotizacion.gastosPuerto,
         pesoKg: cotizacion.pesoKg,
         fleteMinUSD: cotizacion.tarifaFleteMinUSD,
         fleteMaxUSD: cotizacion.tarifaFleteMaxUSD,
@@ -184,12 +190,27 @@ export async function calcularCotizacion(req, res) {
 
 export async function listarCotizaciones(req, res) {
   try {
-    const { proveedor, puertoOrigen, puertoDestino, operacion } = req.query;
+    const { proveedor, puertoOrigen, puertoDestino, operacion, desde, hasta, numero } = req.query;
     const filtro = {};
     if (proveedor) filtro.proveedor = String(proveedor).slice(0, 100);
     if (puertoOrigen) filtro.puertoOrigen = String(puertoOrigen).slice(0, 100);
     if (puertoDestino) filtro.puertoDestino = String(puertoDestino).slice(0, 100);
     if (operacion === "importacion" || operacion === "exportacion") filtro.operacion = operacion;
+    const esFecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || "")) && !Number.isNaN(Date.parse(v));
+    if (desde) {
+      if (!esFecha(desde)) return res.status(400).json({ error: "La fecha «desde» debe tener el formato AAAA-MM-DD." });
+      filtro.desde = String(desde);
+    }
+    if (hasta) {
+      if (!esFecha(hasta)) return res.status(400).json({ error: "La fecha «hasta» debe tener el formato AAAA-MM-DD." });
+      filtro.hasta = String(hasta);
+    }
+    if (numero) {
+      // Acepta "COT-2026-000012", "000012" o "12": se usa el correlativo del final.
+      const digitos = String(numero).match(/(\d+)\s*$/);
+      if (!digitos) return res.status(400).json({ error: "Ingresa el número de referencia, por ejemplo COT-2026-000012 o 12." });
+      filtro.numero = Number(digitos[1]);
+    }
     const creadoPor = puedeVerTodasLasCotizaciones(req.usuario.rol) ? null : req.usuario.id;
     return res.json(await listarCotizacionesDb(filtro, { creadoPor }));
   } catch (error) {
